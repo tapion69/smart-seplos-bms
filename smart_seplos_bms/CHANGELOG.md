@@ -1,3 +1,7 @@
+# 0.1.6 — experimental
+- Set MQTT suggested display precision for all cell voltages and cell voltage settings to 3 decimals; all pack/system voltages and voltage limits to 2 decimals.
+- Preserve underlying numeric values, existing unique IDs, and current precision. HA user precision overrides take precedence.
+
 # 0.1.5 — experimental
 - Read and expose documented V3 EIA/EIB telemetry registers already received, including recommended limits and reported capacities.
 - Optional periodic read-only SPA protection/settings and device information (one separate attempt per interval, failures isolated from telemetry).

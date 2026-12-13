@@ -8,6 +8,7 @@ import paho.mqtt.client as mqtt
 from metrics import candidate, normalize, aggregate, integrate
 from recovery import Recovery, scan_due
 from slots import select_devices, display_name
+from precision import display_precision
 from advanced import FIELDS as EXTRA_FIELDS, ExtendedV3, V3, telemetry, flatten_limits, info_fields
 from bleak_retry_connector import close_stale_connections_by_address
 
@@ -82,8 +83,8 @@ class Publisher:
                 elif spec[1] and field not in ('remaining_energy','total_charge') and not field.startswith('setting_'): conf['state_class']='measurement'
                 elif field=='remaining_energy': conf['state_class']='measurement'
                 if field=='total_charge': conf['state_class']='total_increasing'
-                if field.startswith('cell_') and (field[5:].isdigit() or field in ('cell_min','cell_max')): conf['suggested_display_precision']=3
-                if field in ('voltage','current'): conf['suggested_display_precision']=2
+                precision=display_precision(field,spec[1])
+                if precision is not None: conf['suggested_display_precision']=precision
             self.send(f'homeassistant/{component}/smart_seplos_{key}_{field}/config',json.dumps(conf))
         self.send(base+'/state',json.dumps(state,allow_nan=False)); self.status(key,'online')
     def close(self):
