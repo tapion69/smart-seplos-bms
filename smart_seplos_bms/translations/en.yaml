@@ -1,0 +1,37 @@
+configuration:
+  slot_1_enabled:
+    name: Battery 1 enabled
+    description: Allow monitoring of this battery.
+  slot_1_address:
+    name: Battery 1 MAC address
+    description: "Bluetooth address (AA:BB:CC:DD:EE:FF). A configured address activates manual filtering."
+  slot_1_name:
+    name: Battery 1 name
+    description: Name displayed in Home Assistant.
+  slot_2_enabled:
+    name: Battery 2 enabled
+    description: Allow monitoring of this battery.
+  slot_2_address:
+    name: Battery 2 MAC address
+    description: "Bluetooth address (AA:BB:CC:DD:EE:FF). A configured address activates manual filtering."
+  slot_2_name:
+    name: Battery 2 name
+    description: Name displayed in Home Assistant.
+  slot_3_enabled:
+    name: Battery 3 enabled
+    description: Allow monitoring of this battery.
+  slot_3_address:
+    name: Battery 3 MAC address
+    description: "Bluetooth address (AA:BB:CC:DD:EE:FF). A configured address activates manual filtering."
+  slot_3_name:
+    name: Battery 3 name
+    description: Name displayed in Home Assistant.
+  slot_4_enabled:
+    name: Battery 4 enabled
+    description: Allow monitoring of this battery.
+  slot_4_address:
+    name: Battery 4 MAC address
+    description: "Bluetooth address (AA:BB:CC:DD:EE:FF). A configured address activates manual filtering."
+  slot_4_name:
+    name: Battery 4 name
+    description: Name displayed in Home Assistant.

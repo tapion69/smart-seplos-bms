@@ -1,0 +1,37 @@
+configuration:
+  slot_1_enabled:
+    name: Batterie 1 activée
+    description: Autoriser la lecture de cette batterie.
+  slot_1_address:
+    name: Adresse MAC batterie 1
+    description: "Adresse Bluetooth (AA:BB:CC:DD:EE:FF). Une adresse renseignée active le filtrage manuel."
+  slot_1_name:
+    name: Nom batterie 1
+    description: Nom affiché dans Home Assistant.
+  slot_2_enabled:
+    name: Batterie 2 activée
+    description: Autoriser la lecture de cette batterie.
+  slot_2_address:
+    name: Adresse MAC batterie 2
+    description: "Adresse Bluetooth (AA:BB:CC:DD:EE:FF). Une adresse renseignée active le filtrage manuel."
+  slot_2_name:
+    name: Nom batterie 2
+    description: Nom affiché dans Home Assistant.
+  slot_3_enabled:
+    name: Batterie 3 activée
+    description: Autoriser la lecture de cette batterie.
+  slot_3_address:
+    name: Adresse MAC batterie 3
+    description: "Adresse Bluetooth (AA:BB:CC:DD:EE:FF). Une adresse renseignée active le filtrage manuel."
+  slot_3_name:
+    name: Nom batterie 3
+    description: Nom affiché dans Home Assistant.
+  slot_4_enabled:
+    name: Batterie 4 activée
+    description: Autoriser la lecture de cette batterie.
+  slot_4_address:
+    name: Adresse MAC batterie 4
+    description: "Adresse Bluetooth (AA:BB:CC:DD:EE:FF). Une adresse renseignée active le filtrage manuel."
+  slot_4_name:
+    name: Nom batterie 4
+    description: Nom affiché dans Home Assistant.

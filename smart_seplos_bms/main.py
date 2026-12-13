@@ -7,6 +7,7 @@ from aiobmsble.utils import identify
 import paho.mqtt.client as mqtt
 from metrics import candidate, normalize, aggregate, integrate
 from recovery import Recovery, scan_due
+from slots import select_devices, display_name
 from bleak_retry_connector import close_stale_connections_by_address
 
 LOG=logging.getLogger('smart_seplos')
@@ -93,12 +94,15 @@ def save_json(path,value):
     tmp=path.with_suffix('.tmp'); tmp.write_text(json.dumps(value,allow_nan=False)); os.replace(tmp,path)
 
 async def run(o,stop):
-    p=Publisher(o); known=read_json(DATA/'devices.json',{}); counters=read_json(DATA/'energy.json',{}); previous={}; latest={}
-    allowed={m.upper() for m in o['mac_addresses']}
-    if any(not re.fullmatch(r'(?:[0-9A-F]{2}:){5}[0-9A-F]{2}',m) for m in allowed): raise ValueError('Invalid MAC address')
-    if not o['auto_discover'] and not allowed: raise ValueError('No MAC addresses configured')
-    for m in allowed: known.setdefault(m,m)
-    if allowed: known={m:n for m,n in known.items() if m in allowed}
+    remembered=read_json(DATA/'devices.json',{})
+    known,names,allowed,strict=select_devices(o,remembered)
+    counters=read_json(DATA/'energy.json',{}); previous={}; latest={}
+    p=Publisher(o)
+    # Excluded devices retain their identity/history, but must be offline.
+    for mac in set(remembered)|set(known):
+        p.status(mac.replace(':','').lower(),'offline')
+    LOG.info('BLE selection mode=%s expected=%s', 'manual MAC filter' if strict else 'automatic discovery',list(known))
+    for mac,label in names.items(): LOG.info('Configured battery: %s = %s',label,mac)
     health={mac:Recovery() for mac in known}
     cached={}; last_scan=None
     normal_scan=o.get('rescan_seconds') or 180; missing_scan=o.get('missing_rescan_seconds') or 30
@@ -126,7 +130,7 @@ async def run(o,stop):
                         elif was_missing and h.missing_since is None:
                             LOG.info('%s advertising again',mac)
                     cached={mac:(device,adv) for mac,(device,adv) in observed.items()
-                            if (not allowed or mac in allowed) and
+                            if (not strict or mac in allowed) and
                             (mac in known or (o['auto_discover'] and candidate(adv.local_name or device.name)))}
                 # Poll observed devices independently. Prefer healthy packs first.
                 for mac,(device,adv) in sorted(cached.items(),key=lambda item:health.setdefault(item[0],Recovery()).failures):
@@ -150,8 +154,8 @@ async def run(o,stop):
                             s.update(energy_charge=round(c[0],6),energy_discharge=round(c[1],6))
                             save_json(DATA/'energy.json',counters)
                         else: previous.pop(mac,None)
-                        latest[mac]=(now,s); save_json(DATA/'devices.json',known)
-                        p.publish(mac.replace(':','').lower(),f'Seplos {known[mac]}',s)
+                        latest[mac]=(now,s); remembered.update(known); save_json(DATA/'devices.json',remembered)
+                        p.publish(mac.replace(':','').lower(),display_name(mac,known,names),s)
                         LOG.info('%s %s: %.2f V %.2f A SOC %.1f%% RSSI %s pack_count=%s',mac,name,s['voltage'],s['current'],s['battery_level'],adv.rssi,s.get('pack_count'))
                         LOG.debug('Decoded sample fields: %s',sorted(raw))
                     except Exception as e:
@@ -173,7 +177,7 @@ async def run(o,stop):
             fresh=[]; now=time.monotonic()
             for mac in known:
                 if mac in latest and now-latest[mac][0]<=o['stale_after']:
-                    fresh.append(latest[mac][1]); p.publish(mac.replace(':','').lower(),f'Seplos {known[mac]}',latest[mac][1])
+                    fresh.append(latest[mac][1]); p.publish(mac.replace(':','').lower(),display_name(mac,known,names),latest[mac][1])
                 else:
                     latest.pop(mac,None); previous.pop(mac,None); p.status(mac.replace(':','').lower(),'offline')
             p.publish('global','Smart Seplos Global',aggregate(fresh,len(known)),True)
