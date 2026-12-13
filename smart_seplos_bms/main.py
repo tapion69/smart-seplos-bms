@@ -101,9 +101,9 @@ async def run(o,stop):
     if allowed: known={m:n for m,n in known.items() if m in allowed}
     health={mac:Recovery() for mac in known}
     cached={}; last_scan=None
-    normal_scan=o.get('rescan_seconds',180); missing_scan=o.get('missing_rescan_seconds',30)
-    recover_enabled=o.get('recover_stale_connections',False)
-    recover_after=o.get('stale_connection_after_seconds',180)
+    normal_scan=o.get('rescan_seconds') or 180; missing_scan=o.get('missing_rescan_seconds') or 30
+    recover_enabled=o.get('recover_stale_connections') is True
+    recover_after=o.get('stale_connection_after_seconds') or 180
     LOG.info('BLE scan normal=%ss missing=%ss targeted recovery=%s after=%ss',normal_scan,missing_scan,recover_enabled,recover_after)
     for m in known: p.status(m.replace(':','').lower(),'offline')
     try:
