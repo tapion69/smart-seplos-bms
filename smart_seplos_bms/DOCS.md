@@ -1,0 +1,17 @@
+# Smart Seplos BMS 0.1.0 — experimental
+
+Home Assistant add-on for local Bluetooth monitoring of Seplos BMS through MQTT. No BMS settings or switches can be modified. Uses the Apache-2.0 licensed [aiobmsble](https://github.com/patman15/aiobmsble) library (pinned 1.0.0b6). Protocol compatibility and Docker installation still require hardware testing. This is not a safety system.
+
+## Installation / Installation FR
+
+Add the repository https://github.com/tapion69/smart-seplos-bms to the HA add-on store, install Smart Seplos BMS, start Mosquitto and configure the HA MQTT integration. Enable the add-on and inspect the logs. No internet connection is needed at runtime in local mode, but the build downloads Python dependencies.
+
+Ajouter le dépôt dans la boutique de modules complémentaires et installer le module. Mosquitto et l'intégration MQTT doivent être opérationnels. Le Bluetooth est local (BlueZ via D-Bus), pas via un proxy ESPHome. Aucun accès complet au système n'est demandé. Les lectures sont séquentielles, avec nouvelle tentative au cycle suivant. L'application officielle peut monopoliser la connexion BLE : la fermer pendant les essais.
+
+## Configuration
+
+`auto_discover: true` and empty `mac_addresses` scans Seplos-like advertisements; a protocol matcher and successful read are required. Setting MAC addresses restricts polling to the list, even in auto mode. For reliable global values enter every expected battery MAC explicitly. `poll_interval` is a minimum cycle interval, not a guaranteed per-pack refresh; weak radio signals may lengthen it. `stale_after` sets the freshness cutoff. `mqtt_mode: auto` reads the broker service from Supervisor; manual mode permits external MQTT and TLS with standard certificate validation. Default adapter hci0. Persisted counters start at zero on first install, and do not estimate energy during long gaps. HA Utility Meter can derive daily/monthly/yearly counters. Per-device MQTT entities are generated only for data provided by the protocol. Multi-pack aggregate responses are deliberately excluded from global sums pending validation of master/slave topology. Global SOC is only published when every expected sample is fresh and design capacities are known. With automatic discovery and no MAC allowlist, completeness covers known batteries only, not undetected ones. Auto-discovered MACs persist in /data/devices.json. To remove an old battery from the group, set an explicit allowlist. Energy is estimated by integration, not a billing meter. All readings are advisory only.
+
+## Validation
+
+`python -m unittest discover -s tests -v`. Pure computation tests only; no live BLE, Docker or MQTT validation yet. Advanced thresholds, RS485, ESPHome proxy, dashboard generation, automatic adapter reset and dedicated period counters are not implemented in this version. Tests cover simulated data, not actual frame decoding. Supported data depends on hardware and firmware.
