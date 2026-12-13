@@ -6,6 +6,8 @@ from bleak import BleakScanner
 from aiobmsble.utils import identify
 import paho.mqtt.client as mqtt
 from metrics import candidate, normalize, aggregate, integrate
+from recovery import Recovery, scan_due
+from bleak_retry_connector import close_stale_connections_by_address
 
 LOG=logging.getLogger('smart_seplos')
 DATA=Path('/data')
@@ -97,25 +99,50 @@ async def run(o,stop):
     if not o['auto_discover'] and not allowed: raise ValueError('No MAC addresses configured')
     for m in allowed: known.setdefault(m,m)
     if allowed: known={m:n for m,n in known.items() if m in allowed}
+    health={mac:Recovery() for mac in known}
+    cached={}; last_scan=None
+    normal_scan=o.get('rescan_seconds',180); missing_scan=o.get('missing_rescan_seconds',30)
+    recover_enabled=o.get('recover_stale_connections',False)
+    recover_after=o.get('stale_connection_after_seconds',180)
+    LOG.info('BLE scan normal=%ss missing=%ss targeted recovery=%s after=%ss',normal_scan,missing_scan,recover_enabled,recover_after)
     for m in known: p.status(m.replace(':','').lower(),'offline')
     try:
         while not stop.is_set():
             started=time.monotonic()
             try:
-                found=await BleakScanner.discover(timeout=o['scan_interval'],return_adv=True,adapter=o['bluetooth_adapter'])
-                for device,adv in found.values():
+                missing=any(mac not in cached or health[mac].failures for mac in known)
+                if scan_due(last_scan,started,normal_scan,missing_scan,missing):
+                    last_scan=started
+                    async with asyncio.timeout(o['scan_interval']+10):
+                        found=await BleakScanner.discover(timeout=o['scan_interval'],return_adv=True,adapter=o['bluetooth_adapter'])
+                    observed={device.address.upper():(device,adv) for device,adv in found.values()}
+                    scanned_at=time.monotonic()
+                    for mac in known:
+                        h=health.setdefault(mac,Recovery())
+                        was_missing=h.missing_since is not None
+                        h.scan(mac in observed,scanned_at)
+                        if not was_missing and h.missing_since is not None:
+                            LOG.warning('%s absent from BLE scan; slot retained',mac)
+                        elif was_missing and h.missing_since is None:
+                            LOG.info('%s advertising again',mac)
+                    cached={mac:(device,adv) for mac,(device,adv) in observed.items()
+                            if (not allowed or mac in allowed) and
+                            (mac in known or (o['auto_discover'] and candidate(adv.local_name or device.name)))}
+                # Poll observed devices independently. Prefer healthy packs first.
+                for mac,(device,adv) in sorted(cached.items(),key=lambda item:health.setdefault(item[0],Recovery()).failures):
                     if stop.is_set(): break
-                    mac=device.address.upper(); name=adv.local_name or device.name or ''
-                    if allowed and mac not in allowed: continue
-                    if mac not in known and not (o['auto_discover'] and candidate(name)): continue
+                    name=adv.local_name or device.name or ''
+                    h=health.setdefault(mac,Recovery())
+                    if not h.due(time.monotonic()): continue
+                    h.last_attempt=time.monotonic()
                     try:
                         classes=await identify(adv,device.address)
                         cls=next((c for c in classes if 'seplos' in c.__module__.lower()),None)
                         if cls is None:
                             LOG.warning('%s %s: no Seplos protocol matched',mac,name); continue
-                        async with asyncio.timeout(45):
+                        async with asyncio.timeout(30):
                             async with cls(ble_device=device) as bms: raw=await bms.update()
-                        s=normalize(raw); now=time.monotonic(); known[mac]=name or mac
+                        s=normalize(raw); now=time.monotonic(); known[mac]=name or mac; h.success(now)
                         s['rssi']=adv.rssi; s['last_seen']=datetime.now().astimezone().isoformat()
                         if s['aggregate_eligible']:
                             ch,dis=integrate(previous.get(mac),now,s['power'],o['stale_after']); previous[mac]=(now,s['power'])
@@ -128,9 +155,21 @@ async def run(o,stop):
                         LOG.info('%s %s: %.2f V %.2f A SOC %.1f%% RSSI %s pack_count=%s',mac,name,s['voltage'],s['current'],s['battery_level'],adv.rssi,s.get('pack_count'))
                         LOG.debug('Decoded sample fields: %s',sorted(raw))
                     except Exception as e:
+                        h.failures+=1; h.last_attempt=time.monotonic()
                         previous.pop(mac,None); latest.pop(mac,None); p.status(mac.replace(':','').lower(),'offline')
                         LOG.warning('%s %s read failed: %s: %s',mac,name,type(e).__name__,e)
             except Exception: LOG.exception('BLE scan failed')
+            for mac in known:
+                if stop.is_set(): break
+                h=health[mac]; now=time.monotonic()
+                if h.recover(now,recover_enabled,recover_after):
+                    h.last_cleanup=now
+                    LOG.warning('%s absent and unreadable: targeted stale BLE disconnect',mac)
+                    try:
+                        async with asyncio.timeout(12):
+                            await close_stale_connections_by_address(mac)
+                    except Exception as e:
+                        LOG.warning('%s targeted BLE recovery failed: %s: %s',mac,type(e).__name__,e)
             fresh=[]; now=time.monotonic()
             for mac in known:
                 if mac in latest and now-latest[mac][0]<=o['stale_after']:

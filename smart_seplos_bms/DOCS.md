@@ -1,4 +1,4 @@
-# Smart Seplos BMS 0.1.0 — experimental
+# Smart Seplos BMS 0.1.1 — experimental
 
 Home Assistant add-on for local Bluetooth monitoring of Seplos BMS through MQTT. No BMS settings or switches can be modified. Uses the Apache-2.0 licensed [aiobmsble](https://github.com/patman15/aiobmsble) library (pinned 1.0.0b6). Protocol compatibility and Docker installation still require hardware testing. This is not a safety system.
 
@@ -14,4 +14,14 @@ Ajouter le dépôt dans la boutique de modules complémentaires et installer le 
 
 ## Validation
 
-`python -m unittest discover -s tests -v`. Pure computation tests only; no live BLE, Docker or MQTT validation yet. Advanced thresholds, RS485, ESPHome proxy, dashboard generation, automatic adapter reset and dedicated period counters are not implemented in this version. Tests cover simulated data, not actual frame decoding. Supported data depends on hardware and firmware.
+`python -m unittest discover -s tests -v`. Pure computation tests only; no live BLE, Docker or MQTT validation yet. Advanced thresholds, RS485, ESPHome proxy, dashboard generation, adapter-wide reset and dedicated period counters are not implemented in this version. Tests cover simulated data, not actual frame decoding. Supported data depends on hardware and firmware.
+
+## Bluetooth recovery / Récupération Bluetooth
+
+- rescan_seconds: 180 — normal rediscovery interval.
+- missing_rescan_seconds: 30 — rediscovery when a known BMS is absent or unreadable.
+- recover_stale_connections: false — opt in to a targeted disconnect only; does not restart the adapter or reset the BMS.
+- stale_connection_after_seconds: 180 — minimum absence and no successful read; requires two missed successful scans; at most one attempt per address per hour during the running process.
+- stale_after: 180 — telemetry freshness, independent from recovery.
+
+Les lectures sont limitées à 30 s par batterie, avec temporisation progressive après erreur. La cadence réelle dépend du nombre de batteries et du signal. Une déconnexion ciblée peut interrompre une autre application qui utilise le même BMS; laisser désactivé si nécessaire. Un contrôleur Bluetooth totalement bloqué peut nécessiter une intervention manuelle. Aucune réinitialisation du contrôleur partagé.

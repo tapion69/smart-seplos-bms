@@ -1,5 +1,5 @@
 name: Smart Seplos BMS
-version: '0.1.0'
+version: '0.1.1'
 slug: smart_seplos_bms
 description: Read-only Seplos BLE monitoring via MQTT (experimental)
 arch: [amd64, aarch64]
@@ -16,6 +16,10 @@ options:
   poll_interval: 30
   scan_interval: 8
   stale_after: 180
+  rescan_seconds: 180
+  missing_rescan_seconds: 30
+  recover_stale_connections: false
+  stale_connection_after_seconds: 180
   mqtt_mode: auto
   mqtt_host: ''
   mqtt_port: 1883
@@ -30,6 +34,10 @@ schema:
   poll_interval: int(10,300)
   scan_interval: int(3,30)
   stale_after: int(60,1800)
+  rescan_seconds: int(60,3600)
+  missing_rescan_seconds: int(15,180)
+  recover_stale_connections: bool
+  stale_connection_after_seconds: int(60,1800)
   mqtt_mode: list(auto|manual)
   mqtt_host: str
   mqtt_port: port
