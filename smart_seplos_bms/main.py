@@ -8,6 +8,7 @@ import paho.mqtt.client as mqtt
 from metrics import candidate, normalize, aggregate, integrate
 from recovery import Recovery, scan_due
 from slots import select_devices, display_name
+from advanced import FIELDS as EXTRA_FIELDS, ExtendedV3, V3, telemetry, flatten_limits, info_fields
 from bleak_retry_connector import close_stale_connections_by_address
 
 LOG=logging.getLogger('smart_seplos')
@@ -24,6 +25,7 @@ FIELDS={
  'temp_count':('Temperature sensors',None,None), 'temp_mosfet':('MOSFET temperature','°C','temperature'), 'temp_ambient':('Ambient temperature','°C','temperature'), 'runtime':('Estimated remaining runtime','s','duration'), 'heater_current':('Heater current','A','current'),
  'rssi':('Bluetooth RSSI','dBm','signal_strength'), 'last_seen':('Last successful read',None,'timestamp'), 'online_count':('Online batteries',None,None), 'expected_count':('Expected batteries',None,None),
  'energy_charge':('Charged energy total','kWh','energy'), 'energy_discharge':('Discharged energy total','kWh','energy')}
+FIELDS.update(EXTRA_FIELDS)
 BINARY={'problem':'BMS problem','chrg_mosfet':'Charge MOSFET','dischrg_mosfet':'Discharge MOSFET','heater':'Heater','balancer':'Balancer','battery_charging':'Charging','complete':'Global data complete'}
 
 def broker(o):
@@ -69,6 +71,7 @@ class Publisher:
                 conf['availability'].append({'topic':base+'/state','value_template':'{{ "online" if value_json.complete else "offline" }}'})
             # Keep per-field availability separate so missing data is not reported as zero.
             conf['availability'].append({'topic':base+'/state','value_template':'{{ "online" if value_json.'+field+' is defined else "offline" }}'})
+            if field.startswith(('setting_','bms_info_','bms_')): conf['entity_category']='diagnostic'
             if binary:
                 conf.update(payload_on='True',payload_off='False')
                 if field=='problem': conf['device_class']='problem'
@@ -76,7 +79,7 @@ class Publisher:
                 if spec[1]: conf['unit_of_measurement']=spec[1]
                 if spec[2]: conf['device_class']=spec[2]
                 if field in ('energy_charge','energy_discharge'): conf['state_class']='total_increasing'
-                elif spec[1] and field not in ('remaining_energy','total_charge'): conf['state_class']='measurement'
+                elif spec[1] and field not in ('remaining_energy','total_charge') and not field.startswith('setting_'): conf['state_class']='measurement'
                 elif field=='remaining_energy': conf['state_class']='measurement'
                 if field=='total_charge': conf['state_class']='total_increasing'
                 if field.startswith('cell_') and (field[5:].isdigit() or field in ('cell_min','cell_max')): conf['suggested_display_precision']=3
@@ -99,6 +102,9 @@ async def run(o,stop):
     remembered=read_json(DATA/'devices.json',{})
     known,names,allowed,strict=select_devices(o,remembered)
     counters=read_json(DATA/'energy.json',{}); previous={}; latest={}
+    parameter_cache={}; parameter_attempt={}
+    parameter_interval=o.get('parameters_interval_seconds') or 3600
+    read_parameters=o.get('read_bms_parameters') is not False
     p=Publisher(o)
     # Excluded devices retain their identity/history, but must be offline.
     for mac in set(remembered)|set(known):
@@ -146,9 +152,14 @@ async def run(o,stop):
                         cls=next((c for c in classes if 'seplos' in c.__module__.lower()),None)
                         if cls is None:
                             LOG.warning('%s %s: no Seplos protocol matched',mac,name); continue
+                        if cls is V3: cls=ExtendedV3
                         async with asyncio.timeout(30):
-                            async with cls(ble_device=device) as bms: raw=await bms.update()
+                            async with cls(ble_device=device) as bms:
+                                raw=await bms.update()
+                                direct=telemetry(bms,raw)
                         s=normalize(raw); now=time.monotonic(); known[mac]=name or mac; h.success(now)
+                        s.update(direct)
+                        if read_parameters: s.update(parameter_cache.get(mac,{}))
                         s['rssi']=adv.rssi; s['last_seen']=datetime.now().astimezone().isoformat()
                         if s['aggregate_eligible']:
                             ch,dis=integrate(previous.get(mac),now,s['power'],o['stale_after']); previous[mac]=(now,s['power'])
@@ -159,6 +170,35 @@ async def run(o,stop):
                         latest[mac]=(now,s); remembered.update(known); save_json(DATA/'devices.json',remembered)
                         p.publish(mac.replace(':','').lower(),display_name(mac,known,names),s)
                         LOG.info('%s %s: %.2f V %.2f A SOC %.1f%% RSSI %s pack_count=%s',mac,name,s['voltage'],s['current'],s['battery_level'],adv.rssi,s.get('pack_count'))
+                        # Separate, infrequent read; an unsupported parameter must never invalidate telemetry.
+                        if read_parameters and (mac not in parameter_attempt or now-parameter_attempt[mac]>=parameter_interval):
+                            parameter_attempt[mac]=now
+                            extra={}
+                            try:
+                                async with asyncio.timeout(18):
+                                    async with cls(ble_device=device) as bms:
+                                        try:
+                                            async with asyncio.timeout(10):
+                                                limits=await bms.limits()
+                                                extra.update(getattr(bms,'extra_settings',{}))
+                                                extra.update(flatten_limits(limits))
+                                        except Exception as e:
+                                            LOG.warning('%s parameter read unavailable: %s: %s',mac,type(e).__name__,e)
+                                        try:
+                                            async with asyncio.timeout(4):
+                                                extra.update(info_fields(await bms.device_info(raw=True)))
+                                        except Exception as e:
+                                            LOG.debug('%s device information unavailable: %s',mac,e)
+                            except Exception as e:
+                                LOG.warning('%s optional diagnostics connection: %s: %s',mac,type(e).__name__,e)
+                            if extra:
+                                extra['bms_parameters_read_at']=datetime.now().astimezone().isoformat()
+                            # Drop previous fields that were not refreshed rather than present stale settings.
+                            for field in parameter_cache.get(mac,{}): s.pop(field,None)
+                            parameter_cache[mac]=extra
+                            s.update(extra)
+                            p.publish(mac.replace(':','').lower(),display_name(mac,known,names),s)
+                            LOG.info('%s BMS diagnostic fields=%d',mac,len(extra))
                         LOG.debug('Decoded sample fields: %s',sorted(raw))
                         LOG.debug('%s nested packs=%s; published cells=%s temperatures=%s eligible=%s',mac,
                                   [sorted(pack) for pack in (raw.get('packs') or []) if isinstance(pack,dict)],
@@ -193,6 +233,8 @@ async def run(o,stop):
 
 async def main():
     o=json.loads((DATA/'options.json').read_text()); logging.basicConfig(level=o['log_level'].upper(),format='%(asctime)s %(levelname)s %(message)s')
+    for noisy in ('bleak','dbus_fast','bleak_retry_connector'):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     stop=asyncio.Event(); loop=asyncio.get_running_loop()
     for sig in (signal.SIGTERM,signal.SIGINT): loop.add_signal_handler(sig,stop.set)
     await run(o,stop)

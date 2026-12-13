@@ -1,4 +1,4 @@
-# Smart Seplos BMS 0.1.3 — experimental
+# Smart Seplos BMS 0.1.5 — experimental
 
 Home Assistant add-on for local Bluetooth monitoring of Seplos BMS via MQTT. Read-only; no settings or switches can be modified. Uses [aiobmsble](https://github.com/patman15/aiobmsble) (Apache-2.0, pinned 1.0.0b6). Hardware compatibility remains to be validated.
 
@@ -25,3 +25,5 @@ Docan-style options: rescan_seconds (180), missing_rescan_seconds (30), recover_
 ## Manual slots
 
 Four named MAC slots are available. Configuring any slot address restricts polling to enabled slots; leave all empty for legacy automatic discovery. See DOCS.md.
+
+Additional read-only BMS parameters and direct telemetry in 0.1.5. See DOCS.md. Hardware validation pending.

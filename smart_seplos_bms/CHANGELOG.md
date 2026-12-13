@@ -1,3 +1,9 @@
+# 0.1.5 — experimental
+- Read and expose documented V3 EIA/EIB telemetry registers already received, including recommended limits and reported capacities.
+- Optional periodic read-only SPA protection/settings and device information (one separate attempt per interval, failures isolated from telemetry).
+- Keep existing computed entities; no new calculated energy, runtime or statistics.
+- Reduce unrelated BlueZ/D-Bus debug output.
+
 # 0.1.4 — experimental
 - Decode single-pack Seplos V3 nested cell voltages and temperature sensors.
 - Fix eligibility of one-pack nested responses for aggregate and per-device energy counters.
