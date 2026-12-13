@@ -21,6 +21,7 @@ FIELDS={
  'temperature':('Temperature','°C','temperature'), 'temp_min':('Minimum temperature','°C','temperature'), 'temp_max':('Maximum temperature','°C','temperature'),
  'cell_min':('Minimum cell voltage','V','voltage'), 'cell_max':('Maximum cell voltage','V','voltage'), 'cell_min_index':('Minimum cell index',None,None), 'cell_max_index':('Maximum cell index',None,None), 'cell_delta':('Cell delta','mV','voltage'),
  'remaining_energy':('Estimated remaining energy','kWh','energy'), 'alarm_description':('Alarm description',None,None), 'problem_code':('Problem code',None,None), 'balance_current':('Balance current','A','current'), 'pack_count':('Reported pack count',None,None), 'cell_count':('Cell count',None,None),
+ 'temp_count':('Temperature sensors',None,None), 'temp_mosfet':('MOSFET temperature','°C','temperature'), 'temp_ambient':('Ambient temperature','°C','temperature'), 'runtime':('Estimated remaining runtime','s','duration'), 'heater_current':('Heater current','A','current'),
  'rssi':('Bluetooth RSSI','dBm','signal_strength'), 'last_seen':('Last successful read',None,'timestamp'), 'online_count':('Online batteries',None,None), 'expected_count':('Expected batteries',None,None),
  'energy_charge':('Charged energy total','kWh','energy'), 'energy_discharge':('Discharged energy total','kWh','energy')}
 BINARY={'problem':'BMS problem','chrg_mosfet':'Charge MOSFET','dischrg_mosfet':'Discharge MOSFET','heater':'Heater','balancer':'Balancer','battery_charging':'Charging','complete':'Global data complete'}
@@ -79,6 +80,7 @@ class Publisher:
                 elif field=='remaining_energy': conf['state_class']='measurement'
                 if field=='total_charge': conf['state_class']='total_increasing'
                 if field.startswith('cell_') and (field[5:].isdigit() or field in ('cell_min','cell_max')): conf['suggested_display_precision']=3
+                if field in ('voltage','current'): conf['suggested_display_precision']=2
             self.send(f'homeassistant/{component}/smart_seplos_{key}_{field}/config',json.dumps(conf))
         self.send(base+'/state',json.dumps(state,allow_nan=False)); self.status(key,'online')
     def close(self):
@@ -158,6 +160,10 @@ async def run(o,stop):
                         p.publish(mac.replace(':','').lower(),display_name(mac,known,names),s)
                         LOG.info('%s %s: %.2f V %.2f A SOC %.1f%% RSSI %s pack_count=%s',mac,name,s['voltage'],s['current'],s['battery_level'],adv.rssi,s.get('pack_count'))
                         LOG.debug('Decoded sample fields: %s',sorted(raw))
+                        LOG.debug('%s nested packs=%s; published cells=%s temperatures=%s eligible=%s',mac,
+                                  [sorted(pack) for pack in (raw.get('packs') or []) if isinstance(pack,dict)],
+                                  sum(k.startswith('cell_') and k[5:].isdigit() for k in s),
+                                  s.get('temp_count'),s['aggregate_eligible'])
                     except Exception as e:
                         h.failures+=1; h.last_attempt=time.monotonic()
                         previous.pop(mac,None); latest.pop(mac,None); p.status(mac.replace(':','').lower(),'offline')

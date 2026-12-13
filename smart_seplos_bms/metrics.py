@@ -9,8 +9,17 @@ def candidate(name):
     return bool(re.match(r'^(?:SP\d{1,3}B|CSY|BP0\d)', name or '', re.I))
 
 def normalize(raw):
+    # Seplos V3 reports enclosure telemetry at top level and cells/sensors in packs.
+    packs=raw.get('packs') or []
+    single=(raw.get('pack_count',1) in (0,1) and isinstance(packs,(list,tuple)) and len(packs)<=1)
+    if single and len(packs)==1 and isinstance(packs[0],dict):
+        merged=dict(raw)
+        for key in ('cell_voltages','temperature','temp_values','temperatures','temp_count','delta_cell_voltage'):
+            if key in packs[0] and (key not in merged or not merged[key]):
+                merged[key]=packs[0][key]
+        raw=merged
     s = {}
-    for key in ('voltage','current','battery_level','battery_health','cycle_charge','design_capacity','total_charge','cycles','temperature','problem_code','balance_current','pack_count','cell_count'):
+    for key in ('voltage','current','battery_level','battery_health','cycle_charge','design_capacity','total_charge','cycles','temperature','problem_code','balance_current','pack_count','cell_count','runtime','temp_count','heater_current'):
         v = raw.get(key)
         if number(v): s[key] = v
     if not (0 < s.get('voltage', 0) <= 100 and -2000 <= s.get('current', -9999) <= 2000 and 0 <= s.get('battery_level', -1) <= 100):
@@ -19,24 +28,35 @@ def normalize(raw):
         if isinstance(raw.get(key), bool): s[key] = raw[key]
     for key in ('cycle_charge','design_capacity','total_charge','cycles','battery_health'):
         if key in s and s[key] < 0: del s[key]
+    if isinstance(raw.get('balancer'),int) and not isinstance(raw.get('balancer'),bool):
+        s['balancer']=bool(raw['balancer'])
     s['power'] = round(s['voltage'] * s['current'], 2)
     cells = raw.get('cell_voltages')
+    if not single: cells=None
     if isinstance(cells, (tuple,list)) and 1 <= len(cells) <= 32 and all(number(v) and 0 < v <= 5 for v in cells):
         s.update({f'cell_{i:02}':round(v,3) for i,v in enumerate(cells,1)})
         s.update(cell_min=min(cells),cell_max=max(cells),cell_min_index=cells.index(min(cells))+1,cell_max_index=cells.index(max(cells))+1,cell_delta=round((max(cells)-min(cells))*1000,1))
     temps = raw.get('temp_values', raw.get('temperatures', raw.get('temperature', [])))
+    if not single: temps=[]
     if isinstance(temps,(list,tuple)):
-        vals=[]
+        vals=[]; by_kind={}
         for i,t in enumerate(temps,1):
             v=getattr(t,'value',t)
             if number(v) and -80 <= v <= 150:
                 s[f'temp_{i:02}']=v; vals.append(v)
-        if vals: s.update(temp_min=min(vals),temp_max=max(vals),temperature=round(sum(vals)/len(vals),2))
+                kind=str(getattr(getattr(t,'kind',None),'name','')).lower()
+                if kind in ('ambient','mosfet'): by_kind.setdefault(kind,[]).append(v)
+        if vals: s.update(temp_min=min(vals),temp_max=max(vals),temperature=round(sum(vals)/len(vals),2),temp_count=len(vals))
+        for kind,values in by_kind.items(): s['temp_'+kind]=max(values)
     if isinstance(raw.get('problems'), (list,tuple)):
         s['alarm_description']='; '.join(str(getattr(p,'text',p)) for p in raw['problems'])[:250] or 'None reported'
     if 'cycle_charge' in s: s['remaining_energy']=round(s['cycle_charge']*s['voltage']/1000,3)
     # Multi-pack responses may include combined totals: never aggregate them.
-    s['aggregate_eligible'] = raw.get('pack_count',1) in (0,1) and not raw.get('packs')
+    s['aggregate_eligible'] = single and (not packs or isinstance(packs[0],dict))
+    if s['current'] < -0.1 and 'cycle_charge' in s:
+        s['runtime']=round(s['cycle_charge']/(-s['current'])*3600)
+    else:
+        s.pop('runtime',None)
     return s
 
 def aggregate(samples, expected):
@@ -54,6 +74,11 @@ def aggregate(samples, expected):
     elif any(s.get('problem') is True for s in samples): result['problem']=True
     if all('temp_max' in s for s in samples): result['temp_max']=max(s['temp_max'] for s in samples)
     if all('cell_delta' in s for s in samples): result['cell_delta']=max(s['cell_delta'] for s in samples)
+    if all('cell_min' in s for s in samples): result['cell_min']=min(s['cell_min'] for s in samples)
+    if all('cell_max' in s for s in samples): result['cell_max']=max(s['cell_max'] for s in samples)
+    if all('temp_min' in s for s in samples): result['temp_min']=min(s['temp_min'] for s in samples)
+    if result['current'] < -0.1 and 'cycle_charge' in result:
+        result['runtime']=round(result['cycle_charge']/(-result['current'])*3600)
     return result
 
 def integrate(previous, now, power, max_gap):

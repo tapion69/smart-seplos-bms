@@ -1,3 +1,9 @@
+# 0.1.4 — experimental
+- Decode single-pack Seplos V3 nested cell voltages and temperature sensors.
+- Fix eligibility of one-pack nested responses for aggregate and per-device energy counters.
+- Publish MOSFET and ambient temperatures when identified, estimated runtime, and global extrema.
+- Keep multi-pack master responses excluded to prevent double counting; debug nested payload shape.
+
 # 0.1.3 — experimental
 - Four optional named MAC slots; strict allowlist takes precedence over automatic discovery and the legacy MAC list.
 - Disabled slots excluded from polling and aggregate. MAC-based MQTT identities preserved.

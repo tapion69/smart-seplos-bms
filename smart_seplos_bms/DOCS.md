@@ -29,3 +29,7 @@ Les lectures sont limitées à 30 s par batterie, avec temporisation progressive
 ## Manual battery slots / Emplacements manuels
 
 Four optional slots: slot_1_enabled, slot_1_address, slot_1_name, through slot_4. If any slot address is entered, only enabled configured slots are polled, even with auto_discover true. The old mac_addresses list is ignored in this mode. Leave all slot addresses empty to retain legacy behavior. Duplicate and malformed MACs are rejected. At least one configured slot must be enabled. Existing MQTT identifiers remain MAC-based; custom names update discovery metadata (HA user custom names take precedence). Previously monitored excluded devices remain in HA but are marked offline; their historical data is not deleted. Explicit slots define the global expected count, including missing batteries.
+
+## Seplos V3 nested data
+
+Single-pack responses may include cell voltages and temperature sensors under packs[0]. These are decoded without summing a master response with its subpacks. Multi-pack responses are not treated as individual batteries. The per-battery energy counters start when valid samples become eligible; missing historical energy is not reconstructed. Remaining runtime is estimated from remaining Ah and current only during discharge. Hardware-reported temperatures are published only when present.
