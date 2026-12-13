@@ -1,4 +1,6 @@
-import unittest
+import sys, unittest
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'smart_seplos_bms'))
 from advanced import decode, EIA, EIB, SPA, payload
 class Registers(unittest.TestCase):
     def test_word_swap(self):

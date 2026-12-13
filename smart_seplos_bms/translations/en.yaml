@@ -35,3 +35,9 @@ configuration:
   slot_4_name:
     name: Battery 4 name
     description: Name displayed in Home Assistant.
+  read_bms_parameters:
+    name: Read BMS parameters
+    description: Read-only protection settings and device information.
+  parameters_interval_seconds:
+    name: Parameter read interval (seconds)
+    description: Limits the frequency of additional reads.
